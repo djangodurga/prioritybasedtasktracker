@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.email == "durgaadvjava@gmail.com";
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // users/{uid} - basic profile doc created on first login
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) || isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // tasks/{taskId}
+    match /tasks/{taskId} {
+      allow read: if isSignedIn() &&
+        (isSuperAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerEmail == request.auth.token.email &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.priority in ["high", "medium", "low"] &&
+        request.resource.data.completed == false;
+
+      // Owner may update their own task but not reassign ownership.
+      // Superadmin may update any task (e.g. change priority) but not reassign ownership.
+      allow update: if isSignedIn() &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        (
+          resource.data.ownerUid == request.auth.uid ||
+          isSuperAdmin()
+        );
+
+      allow delete: if isSignedIn() &&
+        (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+    }
+  }
+}
